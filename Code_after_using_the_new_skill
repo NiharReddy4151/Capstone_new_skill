@@ -1,0 +1,121 @@
+#include <stdio.h>
+#include "board.h"
+#include "peripherals.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+#include "MKL46Z4.h"
+#include "fsl_debug_console.h"
+
+/* Motor Pin Definitions */
+#define LEFT_MOTOR_IN1   1   // PTB1
+#define LEFT_MOTOR_IN2   0   // PTB0
+#define RIGHT_MOTOR_IN1  1   // PTC1
+#define RIGHT_MOTOR_IN2  2   // PTC2
+
+/* Switch Pin Definitions */
+#define LEFT_SWITCH_PIN   3   // PTC3
+#define RIGHT_SWITCH_PIN 12   // PTC12
+
+/* Simple delay function */
+void delay(unsigned int count)
+{
+    volatile unsigned int i;
+    for (i = 0; i < count; i++) {}
+}
+
+/* Initialize GPIO for motors and switches */
+void init_gpio(void)
+{
+    /* Enable clock for PORTB and PORTC */
+    SIM->SCGC5 |= (1 << 10) | (1 << 11);
+
+    /* Configure motor pins as GPIO */
+    PORTB->PCR[LEFT_MOTOR_IN1] = PORT_PCR_MUX(1);
+    PORTB->PCR[LEFT_MOTOR_IN2] = PORT_PCR_MUX(1);
+    PORTC->PCR[RIGHT_MOTOR_IN1] = PORT_PCR_MUX(1);
+    PORTC->PCR[RIGHT_MOTOR_IN2] = PORT_PCR_MUX(1);
+
+    /* Configure switch pins as GPIO with pull-up resistors */
+    PORTC->PCR[LEFT_SWITCH_PIN]  = PORT_PCR_MUX(1) | PORT_PCR_PE_MASK | PORT_PCR_PS_MASK;
+    PORTC->PCR[RIGHT_SWITCH_PIN] = PORT_PCR_MUX(1) | PORT_PCR_PE_MASK | PORT_PCR_PS_MASK;
+
+    /* Set motor pins as output */
+    PTB->PDDR |= (1 << LEFT_MOTOR_IN1) | (1 << LEFT_MOTOR_IN2);
+    PTC->PDDR |= (1 << RIGHT_MOTOR_IN1) | (1 << RIGHT_MOTOR_IN2);
+
+    /* Set switch pins as input */
+    PTC->PDDR &= ~((1 << LEFT_SWITCH_PIN) | (1 << RIGHT_SWITCH_PIN));
+}
+
+/* Move robot forward */
+void move_forward(void)
+{
+    PTB->PCOR = (1 << LEFT_MOTOR_IN1);
+    PTB->PSOR = (1 << LEFT_MOTOR_IN2);
+
+    PTC->PSOR = (1 << RIGHT_MOTOR_IN1);
+    PTC->PCOR = (1 << RIGHT_MOTOR_IN2);
+}
+
+/* Turn robot left */
+void turn_left(void)
+{
+    /* Stop left motor */
+    PTB->PCOR = (1 << LEFT_MOTOR_IN1) | (1 << LEFT_MOTOR_IN2);
+
+    /* Right motor forward */
+    PTC->PSOR = (1 << RIGHT_MOTOR_IN1);
+    PTC->PCOR = (1 << RIGHT_MOTOR_IN2);
+
+    delay(4000000);
+    move_forward();
+}
+
+/* Turn robot right */
+void turn_right(void)
+{
+    /* Stop right motor */
+    PTC->PCOR = (1 << RIGHT_MOTOR_IN1) | (1 << RIGHT_MOTOR_IN2);
+
+    /* Left motor forward */
+    PTB->PCOR = (1 << LEFT_MOTOR_IN1);
+    PTB->PSOR = (1 << LEFT_MOTOR_IN2);
+
+    delay(4000000);
+    move_forward();
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitBootPeripherals();
+#ifndef BOARD_INIT_DEBUG_CONSOLE_PERIPHERAL
+    BOARD_InitDebugConsole();
+#endif
+
+    init_gpio();
+    move_forward();
+
+    while (1)
+    {
+        /* Check left switch */
+        if ((PTC->PDIR & (1 << LEFT_SWITCH_PIN)) == 0)
+        {
+            turn_left();
+
+            /* Wait for button release */
+            while ((PTC->PDIR & (1 << LEFT_SWITCH_PIN)) == 0) {}
+        }
+
+        /* Check right switch */
+        if ((PTC->PDIR & (1 << RIGHT_SWITCH_PIN)) == 0)
+        {
+            turn_right();
+
+            while ((PTC->PDIR & (1 << RIGHT_SWITCH_PIN)) == 0) {}
+        }
+    }
+
+    return 0;
+}
