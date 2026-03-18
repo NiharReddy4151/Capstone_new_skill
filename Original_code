@@ -1,0 +1,99 @@
+#include <stdio.h>
+#include "board.h"
+#include "peripherals.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+#include "MKL46Z4.h"
+#include "fsl_debug_console.h"
+
+#define a 1
+#define b 0
+#define c 1
+#define d 2
+
+#define s1 3
+#define s2 12
+
+void delay(unsigned int n)
+{
+    volatile unsigned int i;
+    for(i = 0; i < n; i++){}
+}
+
+void init_gpio()
+{
+    SIM->SCGC5 |= (1 << 10) | (1 << 11);
+
+    PORTB->PCR[b] = PORT_PCR_MUX(1);
+    PORTB->PCR[a] = PORT_PCR_MUX(1);
+
+    PORTC->PCR[c] = PORT_PCR_MUX(1);
+    PORTC->PCR[d] = PORT_PCR_MUX(1);
+
+    PORTC->PCR[s1] = PORT_PCR_MUX(1);
+    PORTC->PCR[s2] = PORT_PCR_MUX(1);
+
+    PTB->PDDR |= (1 << a) | (1 << b);
+    PTC->PDDR |= (1 << c) | (1 << d);
+
+    PTC->PDDR &= ~((1 << s1) | (1 << s2));
+}
+
+void f1()
+{
+    PTB->PCOR = (1 << a);
+    PTB->PSOR = (1 << b);
+
+    PTC->PSOR = (1 << c);
+    PTC->PCOR = (1 << d);
+}
+
+void f2()
+{
+    PTB->PCOR = (1 << a) | (1 << b);
+
+    PTC->PSOR = (1 << c);
+    PTC->PCOR = (1 << d);
+
+    delay(4000000);
+    f1();
+}
+
+void f3()
+{
+    PTC->PCOR = (1 << c) | (1 << d);
+
+    PTB->PCOR = (1 << a);
+    PTB->PSOR = (1 << b);
+
+    delay(4000000);
+    f1();
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitBootPeripherals();
+#ifndef BOARD_INIT_DEBUG_CONSOLE_PERIPHERAL
+    BOARD_InitDebugConsole();
+#endif
+
+    init_gpio();
+    f1();
+
+    while(1)
+    {
+        if ((PTC->PDIR & (1 << s1)) == 0)
+        {
+            f2();
+        }
+
+        if ((PTC->PDIR & (1 << s2)) == 0)
+        {
+            f3();
+        }
+    }
+
+    return 0;
+}
